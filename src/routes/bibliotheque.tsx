@@ -140,6 +140,9 @@ function BibliothequePage() {
   // Retour visible après la case newsletter (test du 16/10 : sans message, on doutait que ce soit enregistré).
   const [newsletterMsg, setNewsletterMsg] = useState<"ok" | "err" | null>(null);
   const isPaid = abo?.statut === "actif" || abo?.statut === "paiement_echoue";
+  /* Accès offert ou ambassadeur (26/11/2026) : la section affichait « Abonnement mensuel » et « Prochain renouvellement »,
+     ce qui laissait croire à un abonnement payant ; elle affiche désormais le type d'accès, sa date de fin et un bouton pour s'abonner. */
+  const isOffert = abo?.statut === "offert" || abo?.statut === "ambassadeur";
   const fmtDate = (s: string) => {
     const [y, m, d] = s.slice(0, 10).split("-").map(Number);
     return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toLocaleDateString(i18n.language || "fr", { day: "numeric", month: "long", year: "numeric" });
@@ -349,7 +352,9 @@ function BibliothequePage() {
               <div className="space-y-3 border-t border-[var(--sz-hair)] py-4">
                 <div className="flex justify-between gap-4 text-sm">
 <span className="text-[var(--sz-muted)]">{t("lib.abo.plan")}</span>
-                  <span className="text-right font-semibold text-[var(--sz-fg)]">{abo?.formule ?? t("lib.abo.planDefault")}</span>
+                  <span className="text-right font-semibold text-[var(--sz-fg)]">
+                    {isOffert ? t(abo?.statut === "ambassadeur" ? "lib.abo.planAmbassador" : "lib.abo.planOffered") : (abo?.formule ?? t("lib.abo.planDefault"))}
+                  </span>
                 </div>
                 {isPaid && abo?.date_fin_prevue ? (
                   <>
@@ -361,12 +366,19 @@ function BibliothequePage() {
                   </>
                 ) : (
                   <div className="flex justify-between gap-4 pb-2 text-sm">
-                    <span className="text-[var(--sz-muted)]">{t("lib.abo.renewal")}</span>
+                    <span className="text-[var(--sz-muted)]">{t(isOffert ? "lib.abo.offeredUntil" : "lib.abo.renewal")}</span>
                     <span className="text-right font-semibold text-[var(--sz-fg)]">
                       {abo?.date_renouvellement ? fmtDate(abo.date_renouvellement) : "—"}
                     </span>
                   </div>
                 )}
+                {isOffert && (
+                  <a href="/offres"
+                    className="flex min-h-11 w-full items-center justify-center rounded-full bg-[var(--sz-brand,#2D5A27)] px-5 py-3 text-center text-sm font-semibold text-[#F8F6F2]">
+                    {t("lib.abo.subscribe")}
+                  </a>
+                )}
+                {isOffert && <p className="text-center text-xs text-[var(--sz-muted)]">{t("lib.abo.subscribeHint")}</p>}
                 {isPaid && (
                   <>
                     {abo?.statut === "paiement_echoue" && (

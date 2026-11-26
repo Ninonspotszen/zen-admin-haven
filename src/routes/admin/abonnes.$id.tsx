@@ -23,7 +23,7 @@ export const Route = createFileRoute("/admin/abonnes/$id")({
 function AbonneDetail() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ["abonne", id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -89,6 +89,40 @@ function AbonneDetail() {
     onSuccess: () => {
       toast.success("Préférence emails enregistrée");
       qc.invalidateQueries({ queryKey: ["abonne", id] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  /* Arrêt anticipé d'un accès offert ou ambassadeur (26/11/2026).
+     - date de fin = hier (en UTC, donc toujours passée pour le serveur, qui compare à current_date) : l'accès est coupé tout de suite ;
+     - avec email : le statut reste « offert »/« ambassadeur » et le robot envoie l'email « accès terminé » à son prochain passage,
+       comme pour une fin d'accès normale ;
+     - sans email : statut « inactif », que le robot ignore ;
+     - une ligne datée est ajoutée à la note interne ;
+     - « Sauvegarder » est bloqué pendant l'arrêt et tant que la fiche n'est pas rechargée (sinon l'ancienne date de fin serait réécrite),
+       et l'arrêt est bloqué tant que le formulaire a des modifications non enregistrées. */
+  const [arret, setArret] = useState<{ email: boolean } | null>(null);
+  const arreter = useMutation({
+    mutationFn: async (avecEmail: boolean) => {
+      if (!data) throw new Error("Abonné introuvable");
+      const hier = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+      const jour = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+      const trace = `[${jour}] Accès ${data.statut} arrêté avant terme (fin prévue le ${fmtFr(data.date_fin_acces)}) — email de fin : ${avecEmail ? "oui" : "non"}.`;
+      const note = [data.note_interne?.trim(), trace].filter(Boolean).join("\n");
+      const { data: maj, error } = await supabase
+        .from("abonnes_b2c")
+        .update({ date_fin_acces: hier, statut: avecEmail ? data.statut : "inactif", note_interne: note })
+        .eq("id", id)
+        .in("statut", ["offert", "ambassadeur"])
+        .select("id");
+      if (error) throw error;
+      if (!maj || maj.length === 0) throw new Error("Rien n'a été modifié : l'abonné n'a plus un accès offert ou ambassadeur.");
+    },
+    onSuccess: () => {
+      toast.success("Accès arrêté");
+      setArret(null);
+      qc.invalidateQueries({ queryKey: ["abonne", id] });
+      qc.invalidateQueries({ queryKey: ["abonnes"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -193,6 +227,72 @@ function AbonneDetail() {
         </div>
       </div>
 
+      {(() => {
+        // Date UTC, comme le serveur (get_library_catalog compare à current_date, en UTC).
+        const aujourdhui = new Date().toISOString().slice(0, 10);
+        const accesEnCours = (data.statut === "offert" || data.statut === "ambassadeur") && !!data.date_fin_acces && data.date_fin_acces >= aujourdhui;
+        if (!accesEnCours) return null;
+        const modifie = f.statut !== (data.statut ?? "actif") || f.formule !== (data.formule ?? "") || f.dateFin !== (data.date_fin_acces ?? "") || f.note !== (data.note_interne ?? "");
+        const stopEmails = (data as { emails_stop?: boolean }).emails_stop === true;
+        return (
+          <div className="mb-6 rounded-2xl border bg-card p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Accès {data.statut} en cours jusqu'au {fmtFr(data.date_fin_acces)}</p>
+                <p className="text-xs text-muted-foreground">L'arrêter coupe l'accès à la bibliothèque tout de suite.</p>
+              </div>
+              {!arret && (
+                <button
+                  onClick={() => setArret({ email: false })}
+                  disabled={modifie}
+                  className="rounded-xl border border-destructive/40 px-4 py-2 text-sm font-semibold text-destructive transition hover:bg-destructive/5 disabled:opacity-50"
+                >
+                  Arrêter l'accès maintenant
+                </button>
+              )}
+            </div>
+            {modifie && <p className="mt-2 text-xs text-muted-foreground">Enregistrez ou annulez d'abord vos modifications ci-dessous.</p>}
+            {arret && (
+              <div className="mt-4 space-y-3 border-t pt-4">
+                <label className="flex items-start gap-2 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4"
+                    checked={arret.email && !stopEmails}
+                    disabled={stopEmails || arreter.isPending}
+                    onChange={(e) => setArret({ email: e.target.checked })}
+                  />
+                  <span>
+                    Envoyer l'email « Votre accès est terminé » (invitation à s'abonner)
+                    <span className="block text-xs text-muted-foreground">
+                      {stopEmails
+                        ? "Impossible : cette personne a répondu « STOP »."
+                        : "Envoyé au prochain passage du robot d'emails. Sans email, le statut passe à « Inactif »."}
+                    </span>
+                  </span>
+                </label>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    onClick={() => setArret(null)}
+                    disabled={arreter.isPending}
+                    className="rounded-xl border px-4 py-2 text-sm font-semibold text-muted-foreground transition hover:bg-muted"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    onClick={() => arreter.mutate(arret.email && !stopEmails)}
+                    disabled={arreter.isPending || modifie}
+                    className="rounded-xl bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground transition hover:bg-destructive/90 disabled:opacity-60"
+                  >
+                    {arreter.isPending ? "Arrêt en cours…" : "Confirmer l'arrêt"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       <div className="grid gap-4 rounded-2xl border bg-card p-6 sm:grid-cols-2">
         <div>
           <label className={label}>Statut</label>
@@ -226,7 +326,7 @@ function AbonneDetail() {
       <div className="mt-6 flex justify-end">
         <button
           onClick={() => save.mutate()}
-          disabled={save.isPending}
+          disabled={save.isPending || arreter.isPending || isFetching}
           className="rounded-xl bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:opacity-60"
         >
           {save.isPending ? "Enregistrement…" : "Sauvegarder"}
