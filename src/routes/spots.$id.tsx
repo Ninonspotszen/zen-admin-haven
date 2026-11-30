@@ -544,13 +544,13 @@ function Player({ audio, list, sponsor, lang, onLang, spotId, onClose, onSelect 
 
   const close = () => { ref.current?.pause(); onClose(); };
   const toggle = () => { const el = ref.current; if (!el) return; if (el.paused) void el.play(); else el.pause(); };
-  const skip = (d: number) => { const el = ref.current; if (el) el.currentTime = Math.max(0, Math.min(el.duration || dur, el.currentTime + d)); };
+  const skip = (d: number) => { const el = ref.current; if (el) el.currentTime = Math.max(0, Math.min(Number.isFinite(el.duration) && el.duration > 0 ? el.duration : dur, el.currentTime + d)); };
   const pickVoice = (v: string) => {
     const t = ref.current?.currentTime ?? 0;
     localStorage.setItem("sz_voice", v); setVoice(v);
     requestAnimationFrame(() => { if (ref.current) ref.current.currentTime = t; });
   };
-  const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const mmss = (s: number) => !Number.isFinite(s) ? "--:--" : `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const title = firstText(trad?.titre, textOf(audio, lang, "titre"), audio.titre_fr) ?? "";
   const desc = firstText(trad?.description, textOf(audio, lang, "description"));
   const meta = [audio.type, audio.moment ?? audio.mis_en_avant_moment, fmt(audio.duree_secondes)].filter(Boolean).join(" · ").toUpperCase();
@@ -621,7 +621,10 @@ function Player({ audio, list, sponsor, lang, onLang, spotId, onClose, onSelect 
         {/* PROGRESSION */}
         {trad && <audio ref={ref} src={trad.cloudinary_url ?? undefined} autoPlay preload="auto"
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          onLoadedMetadata={(e) => setDur(e.currentTarget.duration || dur)} />}
+          onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDur(d); }}
+          /* Fichier converti à la volée par Cloudinary : la durée peut être inconnue (Infinity) au premier chargement ;
+             on garde alors la durée enregistrée en base, puis on prend la vraie dès qu'elle arrive. */
+          onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDur(d); }} />}
         <div className="mt-8">
           <input type="range" min={0} max={dur || 1} step={0.5} value={time} aria-label={tr("player.progress")} className="seek"
             style={{ ["--p" as string]: `${pct}%` }}
