@@ -447,10 +447,7 @@ function SpotPage() {
       {state === "catalog" && (
         <div className="mx-auto max-w-md px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-xl"><section className="rounded-3xl bg-[var(--sz-bg)] px-5 py-8 text-center">
           <p className="serif whitespace-nowrap text-lg font-medium text-[var(--sz-fg)]">{t("common.cta.home")}</p>
-          <a href={`/offres?spot_origine_id=${id}`} className="mt-5 flex h-[52px] w-full items-center justify-center rounded-full bg-[#2D5A27] text-sm font-semibold text-[#F0EDE8]">
-            {t("common.cta.subscribe")}
-          </a>
-          <SpotLeadForm spotId={id} />
+          <ChezMoi spotId={id} />
           <div className="mt-6 flex justify-center"><LanguageSwitcher /></div>
           </section></div>
       )}
@@ -689,21 +686,51 @@ function Player({ audio, list, sponsor, lang, onLang, spotId, onClose, onSelect 
   );
 }
 
-/** « Recevoir le lien chez moi » : un email avec le lien vers l'abonnement, rattaché à ce spot. */
-function SpotLeadForm({ spotId }: { spotId: string }) {
+/** « Prolonger l'expérience chez moi » (30/11/2026) : un seul bouton sur la page du spot, qui ouvre un écran plein écran
+    réunissant les choix : s'abonner, ou recevoir le lien par email (avec ou sans les nouvelles de Spots Zen).
+    - Deux boutons au lieu d'une case à cocher + un bouton : 1 clic de moins pour qui veut les nouvelles, et l'accord reste
+      un geste séparé et volontaire (la touche Entrée envoie le lien seul, sans les nouvelles).
+    - L'email est prérempli quand le visiteur est connecté (accès par email pro ou compte Spots Zen). */
+function ChezMoi({ spotId }: { spotId: string }) {
   const { t, i18n } = useTranslation();
+  const [ouvert, setOuvert] = useState(false);
   const [etat, setEtat] = useState<"idle" | "sending" | "done" | "error">("idle");
+  const [email, setEmail] = useState("");
+  const boutonRef = useRef<HTMLButtonElement>(null);
+  const titreRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!ouvert) return;
+    let actif = true;
+    supabase.auth.getSession().then(({ data }) => {
+      const e = data.session?.user?.email;
+      if (actif && e) setEmail((v) => v || e);
+    });
+    const avant = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    titreRef.current?.focus();
+    const echap = (ev: KeyboardEvent) => { if (ev.key === "Escape") setOuvert(false); };
+    window.addEventListener("keydown", echap);
+    return () => {
+      actif = false;
+      document.body.style.overflow = avant;
+      window.removeEventListener("keydown", echap);
+      boutonRef.current?.focus();
+    };
+  }, [ouvert]);
+
   async function envoyer(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     setEtat("sending");
     try {
       const { enregistrerVisiteurSpot } = await import("@/lib/crm.functions");
       await enregistrerVisiteurSpot({ data: {
-        email: String(fd.get("email") ?? ""),
+        email: email.trim(),
         spotId,
         langue: (i18n.language || "fr").slice(0, 2),
-        newsletter: fd.get("newsletter") === "on",
+        newsletter: submitter?.value === "avec-nouvelles",
         site_web: String(fd.get("site_web") ?? ""),
       } });
       setEtat("done");
@@ -711,26 +738,60 @@ function SpotLeadForm({ spotId }: { spotId: string }) {
       setEtat("error");
     }
   }
-  if (etat === "done") return <p role="status" className="mt-6 text-sm text-[var(--sz-fg)]">{t("spot.lead.done")}</p>;
+
+  const bouton = "flex min-h-12 w-full items-center justify-center rounded-full px-5 py-3 text-center text-sm font-semibold disabled:opacity-60";
   return (
-    <form onSubmit={envoyer} className="mt-6 border-t border-[var(--sz-hair)] pt-6 text-left">
-      <label htmlFor="spot-lead-email" className="block text-sm font-semibold text-[var(--sz-fg)]">{t("spot.lead.title")}</label>
-      <p className="mt-1 text-xs leading-relaxed text-[var(--sz-muted)]">{t("spot.lead.text")}</p>
-      <input id="spot-lead-email" name="email" type="email" required autoComplete="email" placeholder={t("spot.lead.placeholder")}
-        className="mt-3 h-12 w-full rounded-full border border-[var(--sz-card-border)] bg-transparent px-5 text-sm text-[var(--sz-fg)]" />
-      <input type="text" name="site_web" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute left-[-9999px] h-0 w-0 opacity-0" />
-      <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-[var(--sz-muted)]">
-        <input type="checkbox" name="newsletter" className="mt-0.5 h-4 w-4 accent-[#2D5A27]" />
-        <span>{t("spot.lead.newsletter")}</span>
-      </label>
-      <button type="submit" disabled={etat === "sending"}
-        className="mt-4 flex h-12 w-full items-center justify-center rounded-full border border-[#2D5A27] text-sm font-semibold text-[var(--sz-fg)] disabled:opacity-60">
-        {etat === "sending" ? t("spot.lead.sending") : t("spot.lead.cta")}
+    <>
+      <button ref={boutonRef} type="button" onClick={() => setOuvert(true)}
+        className="mt-5 flex h-[52px] w-full items-center justify-center rounded-full bg-[#2D5A27] text-sm font-semibold text-[#F0EDE8]">
+        {t("spot.lead.open")}
       </button>
-      {etat === "error" && <p role="alert" className="mt-2 text-xs text-[var(--sz-fg)]">{t("spot.lead.error")}</p>}
-      <p className="mt-3 text-[11px] leading-relaxed text-[var(--sz-muted)]">
-        {t("spot.lead.privacy")} <a href="/politique-confidentialite" className="underline">{t("spot.lead.privacyLink")}</a>
-      </p>
-    </form>
+      {ouvert && (
+        <div role="dialog" aria-modal="true" aria-labelledby="chez-moi-titre"
+          className="fixed inset-0 z-[60] overflow-y-auto bg-[var(--sz-bg)] px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))]">
+          <div className="mx-auto max-w-md text-left md:max-w-xl">
+            <button type="button" onClick={() => setOuvert(false)}
+              className="flex min-h-11 items-center gap-1 text-sm text-[var(--sz-muted)]">
+              ← {t("spot.lead.back")}
+            </button>
+            <h2 id="chez-moi-titre" ref={titreRef} tabIndex={-1} className="serif mt-4 text-2xl font-medium text-[var(--sz-fg)] outline-none">
+              {t("spot.lead.open")}
+            </h2>
+
+            <a href={`/offres?spot_origine_id=${spotId}`} className={`${bouton} mt-6 bg-[#2D5A27] text-[#F0EDE8]`}>
+              {t("common.cta.subscribe")}
+            </a>
+
+            <div className="my-6 flex items-center gap-3 text-xs text-[var(--sz-muted)]">
+              <span className="h-px flex-1 bg-[var(--sz-hair)]" />{t("spot.lead.or")}<span className="h-px flex-1 bg-[var(--sz-hair)]" />
+            </div>
+
+            {etat === "done" ? (
+              <p role="status" className="text-sm text-[var(--sz-fg)]">{t("spot.lead.done")}</p>
+            ) : (
+              <form onSubmit={envoyer}>
+                <label htmlFor="spot-lead-email" className="block text-sm text-[var(--sz-fg)]">{t("spot.lead.short")}</label>
+                <input id="spot-lead-email" name="email" type="email" required autoComplete="email" placeholder={t("spot.lead.placeholder")}
+                  value={email} onChange={(ev) => setEmail(ev.target.value)}
+                  className="mt-3 h-12 w-full rounded-full border border-[var(--sz-card-border)] bg-transparent px-5 text-sm text-[var(--sz-fg)]" />
+                <input type="text" name="site_web" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute left-[-9999px] h-0 w-0 opacity-0" />
+                <button type="submit" value="lien" disabled={etat === "sending"}
+                  className={`${bouton} mt-4 border border-[#2D5A27] text-[var(--sz-fg)]`}>
+                  {etat === "sending" ? t("spot.lead.sending") : t("spot.lead.ctaLink")}
+                </button>
+                <button type="submit" value="avec-nouvelles" disabled={etat === "sending"}
+                  className={`${bouton} mt-3 border border-[#2D5A27] text-[var(--sz-fg)]`}>
+                  {t("spot.lead.ctaLinkNews")}
+                </button>
+                {etat === "error" && <p role="alert" className="mt-2 text-xs text-[var(--sz-fg)]">{t("spot.lead.error")}</p>}
+                <p className="mt-4 text-[11px] leading-relaxed text-[var(--sz-muted)]">
+                  {t("spot.lead.privacyChoice")} <a href="/politique-confidentialite" className="underline">{t("spot.lead.privacyLink")}</a>
+                </p>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
