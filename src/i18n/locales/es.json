@@ -215,6 +215,9 @@
     },
     "cta": {
       "home": "Disfrute de estos audios en casa ♡",
+      "endsOffered": "Tu acceso gratuito termina el {date}",
+      "endsAmbassador": "Tu acceso embajador termina el {date}",
+      "continue": "Sigue regalándote tus pausas con Spots Zen.",
       "calm": "Prolongue esta calma donde quiera que esté.",
       "subscribe": "Suscríbase a Spots Zen →"
     },
