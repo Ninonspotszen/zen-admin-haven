@@ -494,7 +494,9 @@ function Player({ audio, list, sponsor, lang, onLang, spotId, userId, abonnePaya
   const [dur, setDur] = useState(audio.duree_secondes ?? 0);
   const [langOpen, setLangOpen] = useState(false);
   const idx = list.findIndex((a) => a.id === audio.id);
-  const next = list.length > 1 ? list[(idx + 1) % list.length] : null;
+  // Audio enchaîné à la fin d'une écoute : toujours une musique sans voix (14/12/2026). Une voix pourrait
+  // réveiller quelqu'un qui s'est endormi, et l'ordre du catalogue proposait parfois un audio pour enfants.
+  const next = [...list.slice(idx + 1), ...list.slice(0, Math.max(idx, 0))].find((a) => isMusic(a) && a.id !== audio.id) ?? null;
 
   useEffect(() => {
     const prev = document.body.style.overflow;
