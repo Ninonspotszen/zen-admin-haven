@@ -35,7 +35,7 @@ export const Route = createFileRoute("/spots/$id")({
 
 type Spot = { id: string; nom: string | null; description: string | null; photo_url: string | null; adresse: string | null; client_nom: string | null; mode_acces: string | null; domaine_email: string | null; pin_requis: boolean | null };
 type Trad = { langue: string; voix: string | null; titre: string; description: string | null; cloudinary_url: string | null };
-type Audio = { id: string; slug: string | null; ordre: number | null; type: string | null; moment: string | null; public_cible: string | null; image_url: string | null; duree_secondes: number | null; titre_fr: string | null; mis_en_avant: boolean | null; mis_en_avant_moment: string | null; traductions: Trad[] | null };
+type Audio = { id: string; slug: string | null; ordre: number | null; type: string | null; moment: string | null; public_cible: string | null; image_url: string | null; duree_secondes: number | null; musique_suite_id?: string | null; titre_fr: string | null; mis_en_avant: boolean | null; mis_en_avant_moment: string | null; traductions: Trad[] | null };
 
 const LOGO_LIGHT = "https://jgfwbyxxozkymyvkgihg.supabase.co/storage/v1/object/public/Images/SpotsZen-logo-transparent-clair.png";
 const LOGO_DARK = "https://jgfwbyxxozkymyvkgihg.supabase.co/storage/v1/object/public/Images/SpotsZen-logo-transparent-fonce.png";
@@ -515,7 +515,10 @@ function Player({ audio, list, sponsor, lang, onLang, spotId, onClose, onSelect 
   const idx = list.findIndex((a) => a.id === audio.id);
   // Audio enchaîné à la fin d'une écoute : toujours une musique sans voix (14/12/2026). Une voix pourrait
   // réveiller quelqu'un qui s'est endormi, et l'ordre du catalogue proposait parfois un audio pour enfants.
-  const next = [...list.slice(idx + 1), ...list.slice(0, Math.max(idx, 0))].find((a) => isMusic(a) && a.id !== audio.id) ?? null;
+  // En priorité la musique associée à l'audio guidé (audios.musique_suite_id) ; sinon (musique, ou musique
+  // associée absente du catalogue de ce spot) la musique suivante du catalogue.
+  const associee = audio.musique_suite_id ? list.find((a) => a.id === audio.musique_suite_id && isMusic(a)) : undefined;
+  const next = associee ?? [...list.slice(idx + 1), ...list.slice(0, Math.max(idx, 0))].find((a) => isMusic(a) && a.id !== audio.id) ?? null;
 
   useEffect(() => {
     const prev = document.body.style.overflow;
